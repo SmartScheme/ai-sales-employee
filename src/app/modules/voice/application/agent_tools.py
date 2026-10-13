@@ -15,6 +15,7 @@ from app.modules.campaign.infrastructure.models import ContactModel
 from app.modules.notification.application.outbox import enqueue
 from app.modules.notification.domain.events import OutboxEventType
 from app.modules.tenant.domain.entities import Tenant
+from app.modules.tenant.domain.market import timezone_of
 from app.modules.voice.infrastructure.models import CallSessionModel
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ async def run_tool(
         if not when:
             return None, "Не указано время. Уточни у клиента, когда удобно перезвонить."
         action = {"type": SCHEDULE_CALLBACK, "when": when, "note": _text(args, "note")}
-        tz = (tenant.settings or {}).get("timezone") or "Asia/Tashkent"
+        tz = timezone_of(tenant.settings)
         at = parse_callback_at(args.get("callback_at"), tz, datetime.now(UTC))
         can_dial = call.phone_number != ANONYMOUS_CALLER and not (contact and contact.do_not_call)
         if at and can_dial:

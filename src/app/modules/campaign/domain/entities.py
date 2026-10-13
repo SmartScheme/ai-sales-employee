@@ -42,8 +42,11 @@ def normalize_phone(raw: str, default_country_code: str | None = DEFAULT_COUNTRY
 
 
 def country_code_of(settings: dict | None) -> str:
-    value = str((settings or {}).get("default_country_code") or DEFAULT_COUNTRY_CODE).lstrip("+")
-    return value if value.isdigit() and 1 <= len(value) <= 3 else DEFAULT_COUNTRY_CODE
+    from app.modules.tenant.domain.market import country_code_default
+
+    fallback = country_code_default(settings)
+    value = str((settings or {}).get("default_country_code") or fallback).lstrip("+")
+    return value if value.isdigit() and 1 <= len(value) <= 3 else fallback
 
 
 @dataclass(frozen=True, slots=True)

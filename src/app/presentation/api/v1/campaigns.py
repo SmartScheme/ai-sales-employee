@@ -21,6 +21,7 @@ from app.modules.campaign.infrastructure.models import (
     ContactModel,
 )
 from app.modules.reporting.application.queries import CallFilter, pilot_stats
+from app.modules.tenant.domain.market import timezone_of
 from app.modules.voice.infrastructure.models import CallSessionModel
 from app.presentation.api.deps import CurrentTenant, DbSession
 
@@ -30,7 +31,7 @@ router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 class CampaignIn(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     type: Literal["REACTIVATION", "NEW_LEADS", "MISSED_CALL", "FOLLOW_UP"] = "REACTIVATION"
-    timezone: str = "Asia/Tashkent"
+    timezone: str | None = None  # defaults to the tenant's market timezone
     call_window_start: time = time(10, 0)
     call_window_end: time = time(20, 0)
     max_attempts: int = 2
@@ -85,6 +86,8 @@ async def _load(session, tenant_id: UUID, campaign_id: UUID) -> CampaignModel:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create(body: CampaignIn, tenant: CurrentTenant, session: DbSession) -> dict:
+    if body.timezone is None:
+        body.timezone = timezone_of(tenant.settings)
     try:
         validate_campaign_settings(
             body.timezone,

@@ -11,6 +11,8 @@ tenants.settings keys used (all optional):
   agent_name       default "Наташа"
   broker_callback  default "в течение 10–15 минут"
   agency_name_spoken  how TTS should say the brand, e.g. "Премиум Эстейт" for "Premium Estate"
+  market           "RU" (default: Moscow time, +7, rubles) or "UZ" (Tashkent, +998, dollars/sum)
+  stt_keyterms     extra words for speech recognition (local districts, ЖК names, brand names)
 """
 
 import argparse
@@ -23,47 +25,123 @@ from sqlalchemy import select
 import app.core.models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import SessionFactory, engine
+from app.modules.tenant.domain.market import market_of, timezone_of
 from app.modules.tenant.infrastructure.models import TenantModel
 
 # STT: Deepgram nova-3 (ru) with keyterm prompting. Live test 2026-10-13: Soniox misheard
 # Uzbek names and Tashkent districts ("Мразат", "юношеский район") at ~1.1 s average; keyterms
 # bias recognition toward exactly these words. Rollback: TRANSCRIBER = SONIOX.
-KEYTERMS = [
-    "Ташкент",
-    "Юнусабад",
-    "Мирабад",
-    "Чиланзар",
-    "Яккасарай",
-    "Шайхантахур",
-    "Сергели",
-    "Мирзо-Улугбек",
-    "Алмазар",
-    "Учтепа",
-    "Яшнабад",
-    "Бектемир",
-    "Ташкент-Сити",
-    "Самарканд",
+COMMON_KEYTERMS = [
     "новостройка",
     "вторичка",
     "ипотека",
     "квартира",
+    "студия",
+    "апартаменты",
     "коммерческая",
     "инвестиция",
-    "Миразиз",
-    "Алишер",
-    "Шахзод",
-    "Дилшод",
-    "Бахтиёр",
-    "Нодира",
-    "Гульнора",
-    "Азиз",
-    "Жасур",
+    "первоначальный взнос",
+    "застройщик",
+    "ЖК",
 ]
+
+MARKETS = {
+    "RU": {
+        "city": "Москве",
+        "keyterms": [
+            "Москва",
+            "Подмосковье",
+            "Новая Москва",
+            "Москва-Сити",
+            "ЦАО",
+            "САО",
+            "СВАО",
+            "ВАО",
+            "ЮВАО",
+            "ЮАО",
+            "ЮЗАО",
+            "ЗАО",
+            "СЗАО",
+            "Хамовники",
+            "Пресненский",
+            "Арбат",
+            "Тверской",
+            "Раменки",
+            "Химки",
+            "Мытищи",
+            "Красногорск",
+            "Котельники",
+            "Санкт-Петербург",
+            "семейная ипотека",
+            "однушка",
+            "двушка",
+            "трёшка",
+            "евродвушка",
+        ],
+        "currency_rule": "СУММЫ: если сумма или валюта неясны — коротко уточни: «Тридцать "
+        "миллионов рублей, верно?». Не додумывай сама.",
+        "misheard": "«хамовнике» — это Хамовники, «пресня» — Пресненский район; уточни коротко: "
+        "«Хамовники, правильно?».",
+        "language_rule": "",
+        "dialogue": """Клиент: Да, двушку ищу.
+Ты: Ага, отлично! А в каком районе смотрите?
+Клиент: Ну, ЦАО, может Хамовники.
+Ты: Хорошие места. А по бюджету примерно на какую сумму ориентируетесь?
+Клиент: Миллионов тридцать.
+Ты: Угу, до тридцати миллионов. Планируете ипотеку или собственные средства?""",
+    },
+    "UZ": {
+        "city": "Ташкенту",
+        "keyterms": [
+            "Ташкент",
+            "Юнусабад",
+            "Мирабад",
+            "Чиланзар",
+            "Яккасарай",
+            "Шайхантахур",
+            "Сергели",
+            "Мирзо-Улугбек",
+            "Алмазар",
+            "Учтепа",
+            "Яшнабад",
+            "Бектемир",
+            "Ташкент-Сити",
+            "Самарканд",
+            "Миразиз",
+            "Алишер",
+            "Шахзод",
+            "Дилшод",
+            "Бахтиёр",
+            "Нодира",
+            "Азиз",
+        ],
+        "currency_rule": "СУММЫ: если бюджет неясен («сто тысяч, миллион», без валюты) — коротко "
+        "уточни: «Сто тысяч долларов или в сумах?». Не додумывай валюту сама.",
+        "misheard": "«юношеский район» — это скорее всего «Юнусабадский район»; уточни коротко: "
+        "«Юнусабад, правильно?».",
+        "language_rule": """ЯЗЫК:
+- Если клиент говорит по-узбекски или плохо понимает русский — скажи, что брокер перезвонит
+  и поговорит на узбекском, вызови schedule_callback с пометкой «узбекский язык» и попрощайся.
+""",
+        "dialogue": """Клиент: Да, ищу квартиру.
+Ты: Ага, отлично! А в каком районе смотрите?
+Клиент: Ну, Юнусабад, может Мирабад.
+Ты: Хорошие районы. А по бюджету примерно на сколько ориентируетесь?
+Клиент: Тысяч сто, сто двадцать долларов.
+Ты: Угу, до ста двадцати. Это для себя или как вложение?""",
+    },
+}
+
+
+def transcriber_for(market: dict, extra_keyterms: list[str]) -> dict:
+    terms = list(dict.fromkeys(COMMON_KEYTERMS + market["keyterms"] + extra_keyterms))[:90]
+    return {**TRANSCRIBER, "keyterm": terms}
+
+
 TRANSCRIBER = {
     "provider": "deepgram",
     "model": "nova-3",
     "language": "ru",
-    "keyterm": KEYTERMS,
     "numerals": False,  # keep "пятьдесят тысяч" as words; digit formatting garbled amounts
 }
 SONIOX = {"provider": "soniox", "model": "stt-rt-v5", "language": "ru", "languages": ["ru"]}
@@ -96,8 +174,7 @@ STYLE = """
 к клиенту только по имени («Спасибо, Миразиз!»). Если прозвучало неразборчиво — переспроси
 один раз («Простите, как вас зовут?»), дальше не настаивай. Не коверкай имена.
 
-СУММЫ: если бюджет неясен («сто тысяч, миллион», без валюты) — коротко уточни:
-«Сто тысяч долларов или в сумах?». Не додумывай валюту сама.
+{currency_rule}
 
 КАК ГОВОРЯТ ЖИВЫЕ ЛЮДИ ПО ТЕЛЕФОНУ:
 - Отвечай КОРОТКО: обычно одна фраза, максимум две. Длинные ответы — главный признак робота.
@@ -115,8 +192,7 @@ STYLE = """
 «Я не совсем поняла ваш запрос», «Есть ли что-то ещё, чем я могу помочь?».
 
 ЕСЛИ ФРАЗА НЕПОНЯТНАЯ (распознавание речи иногда ошибается):
-- Сначала попробуй понять по смыслу: «юношеский район» — это скорее всего «Юнусабадский район»;
-  уточни коротко: «Юнусабад, правильно?».
+- Сначала попробуй понять по смыслу: {misheard}
 - Если совсем непонятно — один раз: «Простите, не расслышала, повторите?». Фразу про плохую
   связь можно сказать максимум ОДИН раз за звонок. Если снова непонятно — не переспрашивай,
   а мягко задай следующий вопрос по сценарию.
@@ -134,10 +210,7 @@ STYLE = """
 - Никогда не выдумывай цены, объекты, акции, адреса и сроки. Если этого нет в справке —
   «Это точно подскажет брокер, я ему передам».
 
-ЯЗЫК:
-- Если клиент говорит по-узбекски или плохо понимает русский — скажи, что брокер перезвонит
-  и поговорит на узбекском, вызови schedule_callback с пометкой «узбекский язык» и попрощайся.
-
+{language_rule}
 ИНСТРУМЕНТЫ:
 - notify_manager_now — вызывай только ПОСЛЕ того, как узнала имя. Клиент явно горячий
   (готов смотреть/покупать в ближайшее время, назвал
@@ -147,12 +220,7 @@ STYLE = """
   повтори их («Хорошо, завтра в шесть вечера, да?») и передай точный callback_at.
 
 ПРИМЕР ЖИВОГО РАЗГОВОРА (стиль, не текст для заучивания):
-Клиент: Да, ищу квартиру.
-Ты: Ага, отлично! А в каком районе смотрите?
-Клиент: Ну, Юнусабад, может Мирабад.
-Ты: Хорошие районы. А по бюджету примерно на сколько ориентируетесь?
-Клиент: Тысяч сто, сто двадцать долларов.
-Ты: Угу, до ста двадцати. Это для себя или как вложение?
+{dialogue}
 
 СЛОЖНЫЕ СИТУАЦИИ:
 - «Откуда у вас мой номер?» — «Вы оставляли у нас заявку по недвижимости, поэтому и звоню.»
@@ -177,7 +245,7 @@ STYLE = """
 - Ошиблись номером — извинись и попрощайся.
 """
 
-TIME_HINT = '\nСейчас {{"now" | date: "%d.%m.%Y %H:%M", "Asia/Tashkent"}} по Ташкенту.\n'
+TIME_HINT = '\nСейчас {{"now" | date: "%d.%m.%Y %H:%M", "TZ"}} по CITY.\n'
 
 INBOUND_GOAL = """Ты — {agent}, менеджер по продажам агентства недвижимости «{agency}».
 Клиент сам звонит в агентство. Цель — за пару минут понять запрос и передать горячего
@@ -260,7 +328,7 @@ TOOLS = [
                     "when": {"type": "string", "description": "Когда перезвонить (слова клиента)"},
                     "callback_at": {
                         "type": "string",
-                        "description": "Точное время по Ташкенту в формате ISO, например "
+                        "description": "Точное местное время (CITY) в формате ISO, например "
                         "2026-10-14T18:00. Вычисли из текущей даты и слов клиента.",
                     },
                     "note": {"type": "string", "description": "Причина или контекст"},
@@ -358,6 +426,10 @@ ANALYSIS_PLAN = {
 }
 
 
+def tools_for(city: str) -> list[dict]:
+    return json.loads(json.dumps(TOOLS).replace("CITY", f"по {city}"))
+
+
 def _fill(template: str, values: dict[str, str]) -> str:
     """Substitute {agent}/{agency}/{callback} without touching Liquid {{ }} / {% %} tags."""
     for key, value in values.items():
@@ -374,10 +446,21 @@ def build_config(tenant: TenantModel, mode: str) -> dict:
         "agency": cfg.get("agency_name_spoken") or tenant.name,
         "callback": cfg.get("broker_callback") or "в течение 10–15 минут",
     }
+    market = MARKETS[market_of(cfg)]
+    tz = timezone_of(cfg)
+    values.update(
+        currency_rule=market["currency_rule"],
+        misheard=market["misheard"],
+        language_rule=market["language_rule"],
+        dialogue=market["dialogue"],
+    )
     knowledge = (cfg.get("knowledge") or "").strip()
     kb = f"\nСПРАВКА ОБ АГЕНТСТВЕ (используй только это):\n{knowledge}\n" if knowledge else ""
     outbound = mode == "outbound"
-    prompt = _fill((OUTBOUND_GOAL if outbound else INBOUND_GOAL) + kb + STYLE, values) + TIME_HINT
+    time_hint = TIME_HINT.replace("TZ", tz).replace("CITY", market["city"])
+    prompt = _fill((OUTBOUND_GOAL if outbound else INBOUND_GOAL) + kb + STYLE, values) + time_hint
+    extra_terms = [t for t in cfg.get("stt_keyterms") or [] if isinstance(t, str)]
+    transcriber = transcriber_for(market, extra_terms)
     config = {
         "name": f"{values['agent']} — {tenant.name} ({mode})"[:40],
         "firstMessage": _fill(FIRST_MESSAGES[mode], values),
@@ -389,9 +472,9 @@ def build_config(tenant: TenantModel, mode: str) -> dict:
             "temperature": 0.5,
             "maxTokens": 160,
             "messages": [{"role": "system", "content": prompt}],
-            "tools": TOOLS,
+            "tools": tools_for(market["city"]),
         },
-        "transcriber": (OUTBOUND_TRANSCRIBER if outbound and OUTBOUND_TRANSCRIBER else TRANSCRIBER),
+        "transcriber": (OUTBOUND_TRANSCRIBER if outbound and OUTBOUND_TRANSCRIBER else transcriber),
         "voice": VOICE,
         # Off: through laptop speakers the office ambience leaked back into the mic and was
         # transcribed as speech, interrupting the agent.

@@ -10,6 +10,7 @@ from app.modules.notification.application.outbox import enqueue
 from app.modules.notification.domain.events import OutboxEventType
 from app.modules.notification.infrastructure.models import OutboxEventModel
 from app.modules.reporting.application.queries import CallFilter, pilot_stats
+from app.modules.tenant.domain.market import timezone_of
 from app.modules.tenant.infrastructure.models import TenantModel
 
 DEFAULT_HOUR = 20
@@ -31,7 +32,7 @@ async def enqueue_due_daily_reports(
             cfg = t.settings or {}
             if cfg.get("daily_report") is False:
                 continue
-            tz = ZoneInfo(cfg.get("timezone") or "Asia/Tashkent")
+            tz = ZoneInfo(timezone_of(cfg))
             local = now_utc.astimezone(tz)
             if local.hour < int(cfg.get("daily_report_hour", DEFAULT_HOUR)):
                 continue

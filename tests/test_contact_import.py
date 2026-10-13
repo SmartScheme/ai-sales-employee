@@ -59,7 +59,7 @@ def test_bad_files_get_clear_errors(content, name, msg):
 
 
 async def test_parse_endpoint_then_import_with_attributes(client):
-    _, key = await make_tenant()
+    _, key = await make_tenant(settings={"market": "UZ"})
     h = {"X-API-Key": key}
     csv_bytes = "Телефон,Имя,Бюджет\n90 111 22 33,Ali,100k\nbad,Vali,50k\n".encode()
     r = await client.post(

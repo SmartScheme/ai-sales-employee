@@ -125,7 +125,7 @@ async def test_erasure_is_owner_only_and_removes_all_personal_data(client):
 
 
 async def test_daily_report_once_per_local_day_after_hour(client):
-    tenant_id, key = await make_tenant()
+    tenant_id, key = await make_tenant(settings={"market": "UZ"})
     await _hot_call(client, key)
     early = datetime(2026, 10, 13, 10, 0, tzinfo=UTC)  # 15:00 Tashkent
     late = datetime(2026, 10, 13, 16, 0, tzinfo=UTC)  # 21:00 Tashkent
@@ -159,3 +159,34 @@ async def test_anonymous_bucket_is_hidden_and_protected(client):
     r = await client.delete(f"/api/v1/contacts/{anon.id}", headers=h)
     assert r.status_code == 409
     assert (await client.get("/api/v1/calls", headers=h)).json()["total"] == 1
+
+
+async def test_russian_market_is_the_default(client):
+    from app.modules.tenant.domain.market import country_code_default, timezone_of
+
+    assert (timezone_of({}), country_code_default({})) == ("Europe/Moscow", "7")
+    assert timezone_of({"market": "UZ"}) == "Asia/Tashkent"
+    assert timezone_of({"market": "RU", "timezone": "Asia/Yekaterinburg"}) == "Asia/Yekaterinburg"
+    _, key = await make_tenant()
+    h = {"X-API-Key": key}
+    r = await client.post(
+        "/api/v1/contacts/import",
+        headers=h,
+        json={"contacts": [{"phone_number": "8 916 123-45-67"}, {"phone_number": "916 123 45 68"}]},
+    )
+    assert r.json()["upserted"] == 2
+    phones = {
+        c["phone_number"] for c in (await client.get("/api/v1/contacts", headers=h)).json()["items"]
+    }
+    assert phones == {"+79161234567", "+79161234568"}
+    camp = (await client.post("/api/v1/campaigns", headers=h, json={"title": "Москва"})).json()
+    assert camp["timezone"] == "Europe/Moscow"
+    # Moscow 20:00 = 17:00 UTC -> digest due; 16:00 UTC (19:00 MSK) -> not yet
+    assert (
+        await enqueue_due_daily_reports(SessionFactory, datetime(2026, 10, 13, 16, 0, tzinfo=UTC))
+        == 0
+    )
+    assert (
+        await enqueue_due_daily_reports(SessionFactory, datetime(2026, 10, 13, 17, 0, tzinfo=UTC))
+        == 1
+    )
