@@ -43,6 +43,15 @@ Hech qanday port ochilmaydi va boshqa konteynerlarga tegilmaydi; Cloudflare Tunn
 beradi. Manzil tunnel qayta ishga tushganda o'zgaradi — 4-qadamni qayta bajaring.
 Doimiy yechim: domen + mavjud nginx'da `proxy_pass http://127.0.0.1:8100;` yoki Cloudflare named tunnel.
 
+**C. Umumiy server + doimiy bepul manzil (Tailscale Funnel)** — hozirgi demo shu rejimda:
+```bash
+# .env: TS_AUTHKEY=tskey-auth-...  TS_HOSTNAME=natasha  PUBLIC_BASE_URL=https://natasha.<tailnet>.ts.net
+docker compose --profile app --profile funnel up -d --build --wait
+docker compose exec api python scripts/sync_vapi_webhook.py
+```
+Manzil o'zgarmaydi (`https://natasha.bee-paridae.ts.net`), sertifikat Let's Encrypt, host portlari
+ishlatilmaydi. Tailscale admin panelida HTTPS yoqilgan bo'lishi kerak.
+
 ## 4. Vapi'ni serverga yo'naltirish
 `.env` da `PUBLIC_BASE_URL=https://...` ni yangilang, keyin:
 ```bash
