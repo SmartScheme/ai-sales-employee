@@ -7,9 +7,11 @@ Kompyuterdagi ngrok o'rniga doimiy server: 24/7 ishlaydi, o'z domeni va HTTPS bi
 - Domen, masalan `app.shirokov.ai` → A-yozuv server IP'siga.
 - Serverga Docker o'rnatilgan bo'lsin (`curl -fsSL https://get.docker.com | sh`).
 
-## 1. Kodni serverga ko'chirish
+## 1. Kodni serverga olish (GitHub, faqat o'qish huquqi)
 ```bash
-rsync -av --exclude .venv --exclude .run --exclude .env ./ user@SERVER:/opt/ai-sales/
+ssh-keygen -t ed25519 -f ~/.ssh/ai_sales_deploy -N ""          # serverda
+gh repo deploy-key add ~/.ssh/ai_sales_deploy.pub -R miraziz-Developer/ai-sales-employee  # lokal
+GIT_SSH_COMMAND="ssh -i ~/.ssh/ai_sales_deploy" git clone git@github.com:miraziz-Developer/ai-sales-employee.git /opt/ai-sales
 ```
 
 ## 2. Serverda `.env`
@@ -23,18 +25,30 @@ VAPI_WEBHOOK_SECRET=<openssl rand -hex 32>
 TELEGRAM_BOT_TOKEN=...      ADMIN_API_KEY=<openssl rand -hex 24>
 ```
 
-## 3. Ishga tushirish
+## 3. Ishga tushirish — ikki rejim
+
+**A. Alohida server** (80/443 bo'sh, domen bor):
 ```bash
-cd /opt/ai-sales
-docker compose --profile app up -d --build --wait
+docker compose --profile app --profile https up -d --build --wait
 ```
-Bu: Postgres → migratsiyalar → API → worker → dialer → har kungi backup → Caddy (Let's Encrypt HTTPS avtomatik).
+Postgres → migratsiyalar → API → worker → dialer → har kungi backup → Caddy (Let's Encrypt HTTPS).
+
+**B. Umumiy server** (80/443 boshqa loyiha band qilgan — masalan nginx):
+```bash
+COMPOSE_PROJECT_NAME=ai-sales API_PORT=8100 PG_PORT=5444 \
+  docker compose --profile app --profile tunnel up -d --build --wait
+docker compose -p ai-sales logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+```
+Hech qanday port ochilmaydi va boshqa konteynerlarga tegilmaydi; Cloudflare Tunnel bepul https manzil
+beradi. Manzil tunnel qayta ishga tushganda o'zgaradi — 4-qadamni qayta bajaring.
+Doimiy yechim: domen + mavjud nginx'da `proxy_pass http://127.0.0.1:8100;` yoki Cloudflare named tunnel.
 
 ## 4. Vapi'ni serverga yo'naltirish
+`.env` da `PUBLIC_BASE_URL=https://...` ni yangilang, keyin:
 ```bash
-docker compose --profile app exec api python /app/scripts/sync_vapi_webhook.py
+docker compose -p ai-sales up -d api   # yangi .env ni o'qishi uchun
+docker compose -p ai-sales exec api python scripts/sync_vapi_webhook.py
 ```
-(yoki lokal mashinadan `PUBLIC_BASE_URL` ni server domeniga qo'yib `uv run python scripts/sync_vapi_webhook.py`)
 
 ## 5. Agentlik qo'shish
 README → "Onboard a new agency". Admin API: `https://DOMAIN/docs`.

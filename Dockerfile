@@ -9,6 +9,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY migrations ./migrations
 COPY alembic.ini ./
+# Ops scripts (provisioning, onboarding, webhook sync) run inside the container on servers.
+COPY scripts ./scripts
 RUN uv sync --frozen --no-dev
 
 RUN useradd --system --uid 10001 app && chown -R app /app
