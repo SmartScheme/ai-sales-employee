@@ -11,6 +11,7 @@ from app.modules.campaign.application.service import (
     import_contacts,
 )
 from app.modules.campaign.domain.entities import (
+    ANONYMOUS_CALLER,
     InvalidPhoneNumberError,
     country_code_of,
     normalize_phone,
@@ -142,7 +143,10 @@ async def list_(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
-    stmt = select(ContactModel).where(ContactModel.tenant_id == tenant.id)
+    # "anonymous" is a technical bucket for withheld-number / browser calls, not a client.
+    stmt = select(ContactModel).where(
+        ContactModel.tenant_id == tenant.id, ContactModel.phone_number != ANONYMOUS_CALLER
+    )
     if search:
         like = f"%{search}%"
         stmt = stmt.where(
@@ -183,6 +187,9 @@ async def erase(contact_id: UUID, tenant: CurrentTenant, session: DbSession) -> 
     )
     if c is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Contact not found")
+    if c.phone_number == ANONYMOUS_CALLER:
+        # Would wipe every browser/withheld-number call of the agency in one click.
+        raise HTTPException(status.HTTP_409_CONFLICT, "Service contact cannot be deleted")
     call_ids = [
         str(i)
         for i in await session.scalars(

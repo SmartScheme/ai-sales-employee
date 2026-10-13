@@ -170,7 +170,7 @@ def suggest_mapping(columns: list[str], rows: list[list[str]]) -> list[str]:
             mapping[scores.index(max(scores))] = "phone"
     if "first_name" in taken and "full_name" in taken:
         mapping[mapping.index("full_name")] = "attribute"
-    for i, col in enumerate(columns):  # columns without data carry nothing useful
+    for i in range(len(columns)):  # columns without data carry nothing useful
         if mapping[i] == "attribute" and not any(i < len(r) and r[i] for r in rows[:200]):
             mapping[i] = "ignore"
     return mapping

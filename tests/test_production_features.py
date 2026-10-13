@@ -145,3 +145,17 @@ def test_daily_report_card_handles_quiet_day():
     assert "Звонков не было" in daily_report_card(
         {"tenant_name": "A", "date": "1", "calls_total": 0}
     )
+
+
+async def test_anonymous_bucket_is_hidden_and_protected(client):
+    tenant_id, key = await make_tenant(vapi_assistant_id="asst-web")
+    msg = end_of_call("web-1", {"is_relevant": True})
+    msg["message"]["call"].update({"type": "webCall", "assistantId": "asst-web", "customer": {}})
+    await client.post("/vapi/webhook", headers=SECRET, json=msg)
+    h = {"X-API-Key": key}
+    assert (await client.get("/api/v1/contacts", headers=h)).json()["total"] == 0
+    async with SessionFactory() as s:
+        anon = await s.scalar(select(ContactModel).where(ContactModel.phone_number == "anonymous"))
+    r = await client.delete(f"/api/v1/contacts/{anon.id}", headers=h)
+    assert r.status_code == 409
+    assert (await client.get("/api/v1/calls", headers=h)).json()["total"] == 1
