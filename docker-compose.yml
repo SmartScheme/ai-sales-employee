@@ -1,0 +1,79 @@
+# Local dev:   docker compose up -d            (Postgres only; run the app with scripts/dev_up.sh)
+# Full stack:  docker compose --profile app up -d --build
+x-app: &app
+  build: .
+  env_file: .env
+  command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+  environment:
+    DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:-app}@postgres:5432/sales_ai
+    LOG_JSON: "true"
+  restart: unless-stopped
+  profiles: [app]
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: sales_ai
+    ports: ["127.0.0.1:${PG_PORT:-5433}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d sales_ai"]
+      interval: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on: {postgres: {condition: service_healthy}}
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]  # public traffic goes through Caddy
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health/ready')"]
+      interval: 10s
+      retries: 5
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.presentation.workers.outbox_consumer"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
+  dialer:
+    <<: *app
+    command: ["python", "-m", "app.presentation.workers.campaign_dialer"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
+  caddy:
+    image: caddy:2.8-alpine
+    profiles: [app]
+    restart: unless-stopped
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}  # set DOMAIN in .env for real HTTPS
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api]
+
+  backup:
+    image: postgres:16-alpine
+    profiles: [app]
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-app}
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on: {postgres: {condition: service_healthy}}
+
+volumes:
+  pgdata:
+  caddy_data:

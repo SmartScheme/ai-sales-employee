@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI Sales Employee</title>
+  <link rel="stylesheet" href="/dashboard/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%236366f1'/><stop offset='1' stop-color='%2306b6d4'/></linearGradient></defs><rect width='32' height='32' rx='9' fill='url(%23g)'/><path d='M11 13a5 5 0 0 1 10 0v3a5 5 0 0 1-10 0z M8 16a8 8 0 0 0 16 0 M16 24v3' stroke='white' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
+</head>
+<body>
+  <section id="login" class="login" hidden>
+    <div class="login-hero">
+      <div class="brand"><span class="logo" data-icon="mic"></span><div><b>AI Sales Employee</b><small>by SHIROKOV DEUS TECHNOLOGIES</small></div></div>
+      <div>
+        <h1>AI-менеджер по продажам, который работает 24/7</h1>
+        <p>Звонит по базе, отвечает на входящие, квалифицирует клиентов и мгновенно передаёт горячие лиды вашим брокерам.</p>
+        <ul>
+          <li><span data-icon="phone"></span><span>Естественный разговор на русском, клиента можно перебивать</span></li>
+          <li><span data-icon="flame"></span><span>HOT / WARM / COLD — автоматически, с резюме и записью</span></li>
+          <li><span data-icon="send"></span><span>Горячий клиент — в Telegram менеджеру прямо во время звонка</span></li>
+          <li><span data-icon="chart"></span><span>Стоимость звонка и лида, воронка и отчёты по каждому дню</span></li>
+        </ul>
+      </div>
+      <small>© SHIROKOV DEUS TECHNOLOGIES</small>
+    </div>
+    <div class="login-side">
+      <form id="login-form" class="card login-card">
+        <div><h2>Вход в кабинет</h2><small>Используйте email и пароль вашего агентства</small></div>
+        <label>Email<input id="email" type="email" autocomplete="username" required placeholder="you@agency.uz"></label>
+        <label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary" type="submit">Войти</button>
+        <p id="login-error" class="error" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <div id="app" class="layout" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="logo" data-icon="mic"></span><div style="min-width:0"><b id="tenant-name">—</b><small>AI Sales Employee</small></div></div>
+      <nav>
+        <a href="#overview" data-view="overview"><span data-icon="chart"></span>Обзор</a>
+        <a href="#calls" data-view="calls"><span data-icon="phone"></span>Звонки</a>
+        <a href="#contacts" data-view="contacts"><span data-icon="users"></span>Контакты</a>
+        <a href="#campaigns" data-view="campaigns"><span data-icon="rocket"></span>Кампании</a>
+        <a href="#settings" data-view="settings"><span data-icon="settings"></span>Подключения</a>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="live"><i></i> AI-менеджер онлайн 24/7</span>
+        <div class="foot-row">
+          <button id="theme" class="btn ghost small" type="button" title="Тема"><span data-icon="moon"></span>Тема</button>
+          <button id="logout" class="btn ghost small" type="button"><span data-icon="logout"></span>Выйти</button>
+        </div>
+      </div>
+    </aside>
+    <div style="min-width:0">
+      <div class="topbar">
+        <button id="menu" class="btn ghost icon-only" type="button" aria-label="Меню"><span data-icon="menu"></span></button>
+        <b id="tenant-name-mobile">AI Sales Employee</b>
+        <span class="logo" data-icon="mic" style="width:30px;height:30px"></span>
+      </div>
+      <main id="view"></main>
+    </div>
+  </div>
+
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-backdrop" data-close></div>
+    <div class="drawer-panel"><button class="btn ghost icon-only drawer-close" data-close aria-label="Закрыть"><span data-icon="x"></span></button><div id="drawer-body"></div></div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/dashboard/app.js" defer></script>
+</body>
+</html>

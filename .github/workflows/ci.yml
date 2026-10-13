@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: sales_ai_test
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d sales_ai_test"
+          --health-interval 3s --health-retries 20
+    env:
+      # Test-only values; real secrets never live in the repo.
+      DATABASE_URL: postgresql+asyncpg://app:app@localhost:5433/sales_ai_test
+      VAPI_API_KEY: ci-dummy
+      VAPI_WEBHOOK_SECRET: ci-dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --frozen
+      - name: Lint
+        run: |
+          uv run ruff check src tests scripts
+          uv run ruff format --check src tests scripts
+      - name: Migrations
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Tests
+        run: uv run pytest -q
+      - name: Dashboard JS syntax
+        run: node --check src/app/presentation/web/app.js
