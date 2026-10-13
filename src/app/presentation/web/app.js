@@ -157,38 +157,47 @@ const views = {
   },
 
   async contacts(root) {
-    const data = await api("/contacts?limit=200");
-    const campaigns = await api("/campaigns");
-    const fileInput = h("input", { type: "file", accept: ".csv,text/csv" });
-    const campSel = select("campaign_id", "", { "": "Без кампании", ...Object.fromEntries(campaigns.map((c) => [c.id, c.title])) });
+    const search = state.contactSearch || "";
+    const data = await api("/contacts?limit=200" + (search ? "&search=" + encodeURIComponent(search) : ""));
+    const searchBox = h("input", { placeholder: "Поиск по имени или телефону", value: search, class: "grow-input",
+      onkeydown: (e) => { if (e.key === "Enter") { state.contactSearch = e.target.value.trim(); route(); } } });
     root.append(
-      h("div", { class: "head" }, h("div", {}, h("h1", {}, "Контакты"), h("small", {}, `${data.total} в базе`))),
-      h("div", { class: "card" }, h("h2", {}, "Импорт CSV"),
-        h("small", {}, "Колонки: phone (или телефон), name (или имя). Номера в формате +998…"),
-        h("div", { class: "form-row" }, fileInput, campSel,
-          h("button", { class: "btn primary", onclick: () => importCsv(fileInput, campSel.value) }, "Загрузить"))),
-      h("div", { class: "card section" }, h("div", { class: "table-wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, h("th", {}, "Телефон"), h("th", {}, "Имя"), h("th", {}, "Добавлен"), h("th", {}, "Не звонить"), h("th", {}, ""))),
-        h("tbody", {}, data.items.length ? data.items.map((c) => h("tr", {},
-          h("td", {}, c.phone_number), h("td", {}, c.first_name || "—"), h("td", {}, dt(c.created_at)),
-          h("td", {}, h("input", { type: "checkbox", checked: c.do_not_call, onchange: (e) => toggleDnc(c.id, e.target.checked) })),
-          h("td", {}, h("button", { class: "btn ghost small icon-only", title: "Удалить все данные клиента", "aria-label": "Удалить", onclick: () => eraseContact(c) }, icon("trash", "sm"))))) :
-          h("tr", {}, h("td", { colspan: 5, class: "empty" }, "Контактов пока нет")))))));
+      h("div", { class: "head" },
+        h("div", {}, h("h1", {}, "Контакты"), h("small", {}, `${data.total} в базе · можно загрузить выгрузку из любой CRM или Excel`)),
+        h("div", { class: "actions" },
+          h("button", { class: "btn", onclick: openAddContact }, icon("users", "sm"), "Добавить"),
+          h("button", { class: "btn primary", onclick: openImportWizard }, icon("upload", "sm"), "Импорт базы"))),
+      h("div", { class: "card" },
+        h("div", { class: "filters" }, searchBox, h("button", { class: "btn", onclick: () => { state.contactSearch = searchBox.value.trim(); route(); } }, "Найти")),
+        h("div", { class: "table-wrap" }, h("table", {},
+          h("thead", {}, h("tr", {}, h("th", {}, "Клиент"), h("th", {}, "Данные из CRM"), h("th", {}, "Добавлен"), h("th", {}, "Не звонить"), h("th", {}, ""))),
+          h("tbody", {}, data.items.length ? data.items.map((c) => h("tr", { class: "static" },
+            h("td", {}, h("div", { class: "client" }, h("span", { class: "avatar" }, initials(c.first_name, c.phone_number)),
+              h("div", {}, h("b", {}, c.first_name || "Без имени"), h("small", {}, c.phone_number, c.crm_external_id ? ` · ID ${c.crm_external_id}` : "")))),
+            h("td", {}, h("div", { class: "chips" }, Object.entries(c.attributes || {}).slice(0, 3).map(([k, v]) => h("span", { class: "chip", title: `${k}: ${v}` }, `${k}: ${String(v).slice(0, 24)}`)))),
+            h("td", { class: "when" }, dt(c.created_at)),
+            h("td", {}, h("label", { class: "switch" }, h("input", { type: "checkbox", checked: c.do_not_call, onchange: (e) => toggleDnc(c.id, e.target.checked) }), h("span", {}))),
+            h("td", {}, h("button", { class: "btn ghost small icon-only", title: "Удалить все данные клиента", "aria-label": "Удалить", onclick: () => eraseContact(c) }, icon("trash", "sm"))))) :
+            h("tr", { class: "static" }, h("td", { colspan: 5, class: "empty" }, icon("users"), h("div", {}, search ? "Ничего не найдено" : "База пуста — загрузите выгрузку из CRM или Excel"),
+              search ? null : h("button", { class: "btn primary", style: "margin-top:12px", onclick: openImportWizard }, icon("upload", "sm"), "Импорт базы"))))))));
   },
 
   async campaigns(root) {
     const list = await api("/campaigns");
-    const form = h("form", { class: "form-row", onsubmit: createCampaign },
-      h("label", {}, "Название", h("input", { name: "title", required: true, placeholder: "Реактивация базы 2024" })),
-      h("label", {}, "Окно звонков с", h("input", { name: "call_window_start", type: "time", value: "10:00" })),
-      h("label", {}, "до", h("input", { name: "call_window_end", type: "time", value: "20:00" })),
-      h("label", {}, "Попыток", h("input", { name: "max_attempts", type: "number", min: 1, max: 5, value: 2 })),
-      h("label", {}, "Пауза между, мин", h("input", { name: "retry_delay_minutes", type: "number", min: 5, value: 120 })),
-      h("label", {}, " ", h("button", { class: "btn primary" }, "Создать")));
-    root.append(h("div", { class: "head" }, h("div", {}, h("h1", {}, "Кампании"), h("small", {}, "Реактивация базы, новые лиды, пропущенные звонки"))),
-      h("div", { class: "card" }, h("h2", {}, "Новая кампания"), form),
-      ...list.map(campaignCard),
-      list.length ? null : h("div", { class: "card section empty" }, "Кампаний пока нет"));
+    const sum = (f) => list.reduce((a, c) => a + (f(c) || 0), 0);
+    root.append(...[
+      h("div", { class: "head" },
+        h("div", {}, h("h1", {}, "Кампании"), h("small", {}, "Обзвон базы: реактивация, новые лиды, пропущенные звонки и перезвоны AI")),
+        h("button", { class: "btn primary", onclick: () => openCampaignWizard() }, icon("rocket", "sm"), "Новая кампания")),
+      list.length ? h("div", { class: "grid kpis" },
+        kpi("Активные", list.filter((c) => c.status === "RUNNING").length, `из ${list.length} кампаний`, "rocket"),
+        kpi("В очереди", sum((c) => c.progress.QUEUED), "ждут звонка", "clock"),
+        kpi("Обработано", sum((c) => c.progress.completed), `из ${sum((c) => c.progress.total)} контактов`, "check", "ok"),
+        kpi("HOT-лиды", sum((c) => c.stats.hot), `потрачено ${usd(sum((c) => c.stats.total_cost_usd))}`, "flame", "hot")) : null,
+      list.length ? h("div", { class: "campaign-grid section" }, list.map(campaignCard)) :
+        h("div", { class: "card section empty" }, icon("rocket"), h("div", {}, h("b", {}, "Кампаний пока нет")),
+          h("small", {}, "Загрузите базу контактов и запустите обзвон — AI сам позвонит каждому в рабочее время"),
+          h("button", { class: "btn primary", style: "margin-top:14px", onclick: () => openCampaignWizard() }, icon("rocket", "sm"), "Создать кампанию"))].filter(Boolean));
   },
 
   async settings(root) {
@@ -362,56 +371,9 @@ function openTestCall() {
   openDrawer(form);
 }
 
-function campaignCard(c) {
-  const p = c.progress, t = p.total || 1;
-  const seg = (k, color) => (p[k] ? h("i", { style: `width:${(p[k] / t) * 100}%;background:${color}`, title: `${k}: ${p[k]}` }) : null);
-  const act = async (a) => { try { await api(`/campaigns/${c.id}/${a}`, { method: "POST" }); toast(a === "start" ? "Кампания запущена" : "Пауза"); route(); } catch (e) { toast(e.message); } };
-  return h("div", { class: "card section" },
-    h("div", { class: "head" }, h("div", {}, h("h2", {}, c.title), h("small", {}, `${c.call_window_start.slice(0, 5)}–${c.call_window_end.slice(0, 5)} · ${c.max_attempts} попыт. · ${c.timezone}`)),
-      h("div", {}, h("span", { class: "badge " + (c.status === "RUNNING" ? "okb" : "muted") }, c.status), " ",
-        c.status === "RUNNING" ? h("button", { class: "btn small", onclick: () => act("pause") }, "⏸ Пауза") : h("button", { class: "btn small primary", onclick: () => act("start") }, "▶ Запустить"))),
-    h("div", { class: "progress" }, seg("DONE", "#059669"), seg("IN_PROGRESS", "#4f46e5"), seg("FAILED", "#dc2626"), seg("SKIPPED", "#9ca3af")),
-    h("small", {}, `Обработано ${p.completed || 0} из ${p.total || 0} · в очереди ${p.QUEUED || 0} · сейчас ${p.IN_PROGRESS || 0}`));
-}
 
-async function createCampaign(e) {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target).entries());
-  try {
-    await api("/campaigns", { method: "POST", body: JSON.stringify({ ...fd, max_attempts: +fd.max_attempts, retry_delay_minutes: +fd.retry_delay_minutes }) });
-    toast("Кампания создана"); route();
-  } catch (err) { toast("Ошибка: " + err.message); }
-}
 
-function parseCsv(text) {
-  const rows = []; let row = [], cell = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
-    else if (ch === '"') q = true;
-    else if (ch === "," || ch === ";") { row.push(cell); cell = ""; }
-    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
-    else cell += ch;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter((r) => r.some((c) => c.trim()));
-}
 
-async function importCsv(input, campaignId) {
-  const file = input.files[0];
-  if (!file) return toast("Выберите CSV-файл");
-  const rows = parseCsv(await file.text());
-  const header = rows[0].map((c) => c.trim().toLowerCase());
-  const pi = header.findIndex((c) => ["phone", "телефон", "phone_number", "номер"].includes(c));
-  const ni = header.findIndex((c) => ["name", "имя", "first_name"].includes(c));
-  const body = pi >= 0 ? rows.slice(1) : rows;
-  const contacts = body.map((r) => ({ phone_number: (r[pi >= 0 ? pi : 0] || "").trim(), first_name: ni >= 0 ? (r[ni] || "").trim() || null : null }))
-    .filter((c) => c.phone_number).slice(0, 5000);
-  try {
-    const r = await api("/contacts/import", { method: "POST", body: JSON.stringify({ contacts, campaign_id: campaignId || null }) });
-    toast(`Загружено ${r.upserted}, в кампанию ${r.enqueued}, ошибок ${r.invalid.length}`); route();
-  } catch (e) { toast("Ошибка: " + e.message); }
-}
 
 async function eraseContact(c) {
   if (!confirm(`Удалить ${c.phone_number} и ВСЕ его звонки, записи и данные? Это необратимо.`)) return;
@@ -426,6 +388,247 @@ async function toggleDnc(id, value) {
 
 function openDrawer(content) { const b = $("#drawer-body"); b.replaceChildren(content); $("#drawer").hidden = false; }
 function closeDrawer() { if (activeCall) activeCall.stop(); $("#drawer").hidden = true; }
+
+
+// ---------------------------------------------------------------- campaigns
+const CAMPAIGN_TYPES = {
+  REACTIVATION: ["Реактивация базы", "Старые заявки: актуален ли ещё запрос"],
+  NEW_LEADS: ["Новые лиды", "Быстрый звонок по свежим заявкам"],
+  MISSED_CALL: ["Пропущенные звонки", "Перезвон тем, кто не дозвонился"],
+  FOLLOW_UP: ["Перезвоны (AI)", "AI перезванивает в согласованное время"],
+};
+const CAMPAIGN_STATUS = { DRAFT: ["Черновик", "muted"], RUNNING: ["Идёт обзвон", "okb"], PAUSED: ["Пауза", "WARM"], COMPLETED: ["Завершена", "COLD"] };
+const QUEUE_STATUS = { QUEUED: ["В очереди", "muted"], IN_PROGRESS: ["Звоним", "COLD"], DONE: ["Готово", "okb"], FAILED: ["Ошибка", "HOT"], SKIPPED: ["Пропущен", "muted"] };
+const hm = (t) => (t || "").slice(0, 5);
+
+function statusPill(map, key) { const [label, cls] = map[key] || [key, "muted"]; return h("span", { class: "badge " + cls }, h("i", { class: "dot" }), label); }
+
+function progressBar(p) {
+  const t = p.total || 1;
+  const seg = (k, cls) => (p[k] ? h("i", { class: cls, style: `width:${(p[k] / t) * 100}%`, title: `${QUEUE_STATUS[k][0]}: ${p[k]}` }) : null);
+  return h("div", { class: "progress" }, seg("DONE", "seg-done"), seg("IN_PROGRESS", "seg-run"), seg("FAILED", "seg-fail"), seg("SKIPPED", "seg-skip"));
+}
+
+async function campaignAction(c, action) {
+  try { await api(`/campaigns/${c.id}/${action}`, { method: "POST" }); toast(action === "start" ? "Кампания запущена — AI начнёт звонить в рабочее окно" : "Кампания на паузе"); route(); }
+  catch (e) { toast(/not configured/.test(e.message) ? "Исходящие звонки не настроены — подключите номер" : e.message); }
+}
+
+function campaignCard(c) {
+  const p = c.progress, s = c.stats || {};
+  const [typeLabel] = CAMPAIGN_TYPES[c.type] || [c.type];
+  const metric = (label, value) => h("div", { class: "metric" }, h("small", {}, label), h("b", {}, value));
+  return h("div", { class: "card campaign-card" },
+    h("div", { class: "cc-head" },
+      h("div", { class: "grow" }, h("small", {}, typeLabel), h("h2", {}, c.title)),
+      statusPill(CAMPAIGN_STATUS, c.status)),
+    h("div", { class: "cc-meta" }, icon("clock", "sm"), `${hm(c.call_window_start)}–${hm(c.call_window_end)} · ${c.max_attempts} попыт. · пауза ${c.retry_delay_minutes} мин`),
+    progressBar(p),
+    h("small", {}, `Обработано ${p.completed || 0} из ${p.total || 0}`),
+    h("div", { class: "metrics" },
+      metric("В очереди", p.QUEUED || 0), metric("Дозвон", pct(s.contact_rate)), metric("HOT", s.hot || 0), metric("Расходы", usd(s.total_cost_usd))),
+    h("div", { class: "cc-actions" },
+      c.status === "RUNNING"
+        ? h("button", { class: "btn small", onclick: () => campaignAction(c, "pause") }, "Пауза")
+        : h("button", { class: "btn small primary", onclick: () => campaignAction(c, "start") }, c.status === "COMPLETED" ? "Возобновить" : "Запустить"),
+      h("button", { class: "btn small ghost", onclick: () => openCampaign(c.id) }, "Подробнее →")));
+}
+
+function openCampaignWizard() {
+  const form = h("form", { class: "wizard", onsubmit: async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      const c = await api("/campaigns", { method: "POST", body: JSON.stringify({
+        title: fd.title, type: fd.type, call_window_start: fd.start, call_window_end: fd.end,
+        max_attempts: +fd.attempts, retry_delay_minutes: +fd.delay }) });
+      let added = 0;
+      if (fd.audience !== "none") added = (await api(`/campaigns/${c.id}/contacts`, { method: "POST", body: JSON.stringify({ audience: fd.audience }) })).enqueued;
+      if (fd.autostart && added) await api(`/campaigns/${c.id}/start`, { method: "POST" }).catch((err) => toast(err.message));
+      toast(`Кампания создана · в очереди ${added}`); closeDrawer(); route();
+    } catch (err) { toast("Ошибка: " + err.message); btn.disabled = false; }
+  } },
+    h("h1", {}, "Новая кампания"),
+    h("small", {}, "AI позвонит каждому контакту в рабочее окно, повторит попытку, если не ответили, и передаст горячих брокерам."),
+    h("label", {}, "Название", h("input", { name: "title", required: true, maxlength: 255, value: "Реактивация базы " + new Date().toLocaleDateString("ru-RU") })),
+    h("div", { class: "field" }, h("span", { class: "flabel" }, "Тип"),
+      h("div", { class: "choice-grid" }, Object.entries(CAMPAIGN_TYPES).filter(([k]) => k !== "FOLLOW_UP").map(([k, [title, desc]], i) =>
+        h("label", { class: "choice" }, h("input", { type: "radio", name: "type", value: k, checked: i === 0 }), h("b", {}, title), h("small", {}, desc))))),
+    h("div", { class: "form-row" },
+      h("label", {}, "Звонить с", h("input", { name: "start", type: "time", value: "10:00", required: true })),
+      h("label", {}, "до", h("input", { name: "end", type: "time", value: "20:00", required: true })),
+      h("label", {}, "Попыток", select("attempts", "2", { 1: "1", 2: "2", 3: "3", 4: "4", 5: "5" })),
+      h("label", {}, "Пауза между", select("delay", "120", { 30: "30 мин", 60: "1 час", 120: "2 часа", 240: "4 часа", 1440: "1 день" }))),
+    h("div", { class: "field" }, h("span", { class: "flabel" }, "Кого обзвонить"),
+      h("div", { class: "choice-grid" },
+        [["never_called", "Ещё не звонили", "Контакты без единого звонка"], ["all", "Вся база", "Все, кроме «не звонить»"], ["none", "Выберу позже", "Добавлю при импорте файла"]].map(([v, t, d], i) =>
+          h("label", { class: "choice" }, h("input", { type: "radio", name: "audience", value: v, checked: i === 0 }), h("b", {}, t), h("small", {}, d))))),
+    h("label", { class: "check" }, h("input", { type: "checkbox", name: "autostart", value: "1", checked: true }), "Запустить сразу после создания"),
+    h("button", { class: "btn primary", type: "submit" }, icon("rocket", "sm"), "Создать кампанию"));
+  openDrawer(form);
+}
+
+async function openCampaign(id, statusFilter = "") {
+  const c = await api(`/campaigns/${id}`);
+  const q = await api(`/campaigns/${id}/contacts?limit=100` + (statusFilter ? `&status=${statusFilter}` : ""));
+  const s = c.stats || {}, p = c.progress;
+  const tabs = [["", "Все", p.total], ["QUEUED", "В очереди", p.QUEUED], ["IN_PROGRESS", "Звоним", p.IN_PROGRESS], ["DONE", "Готово", p.DONE], ["FAILED", "Ошибки", p.FAILED], ["SKIPPED", "Пропущены", p.SKIPPED]];
+  const edit = h("form", { class: "form-row", onsubmit: async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(edit).entries());
+    try { await api(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ call_window_start: fd.start, call_window_end: fd.end, max_attempts: +fd.attempts, retry_delay_minutes: +fd.delay }) }); toast("Настройки сохранены"); openCampaign(id, statusFilter); }
+    catch (err) { toast("Ошибка: " + err.message); }
+  } },
+    h("label", {}, "С", h("input", { name: "start", type: "time", value: hm(c.call_window_start) })),
+    h("label", {}, "До", h("input", { name: "end", type: "time", value: hm(c.call_window_end) })),
+    h("label", {}, "Попыток", select("attempts", String(c.max_attempts), { 1: "1", 2: "2", 3: "3", 4: "4", 5: "5" })),
+    h("label", {}, "Пауза, мин", h("input", { name: "delay", type: "number", min: 5, value: c.retry_delay_minutes })),
+    h("label", {}, "\u00a0", h("button", { class: "btn" }, "Сохранить")));
+  openDrawer(h("div", {},
+    h("div", { class: "call-head" }, h("span", { class: "kpi-ic big" }, icon("rocket")),
+      h("div", { class: "grow" }, h("h1", {}, c.title), h("small", {}, (CAMPAIGN_TYPES[c.type] || [c.type])[0])), statusPill(CAMPAIGN_STATUS, c.status)),
+    h("div", { class: "actions" },
+      c.status === "RUNNING" ? h("button", { class: "btn", onclick: async () => { await campaignAction(c, "pause"); openCampaign(id); } }, "Пауза")
+        : h("button", { class: "btn primary", onclick: async () => { await campaignAction(c, "start"); openCampaign(id); } }, "Запустить"),
+      h("button", { class: "btn", onclick: async () => { const r = await api(`/campaigns/${id}/contacts`, { method: "POST", body: JSON.stringify({ audience: "never_called" }) }); toast(`Добавлено ${r.enqueued}`); openCampaign(id); } }, "Добавить новых из базы"),
+      h("button", { class: "btn ghost", onclick: () => openImportWizard(id) }, icon("upload", "sm"), "Загрузить файл")),
+    h("div", { class: "facts" },
+      h("div", { class: "fact" }, h("small", {}, "Звонков"), h("b", {}, s.calls_total ?? 0)),
+      h("div", { class: "fact" }, h("small", {}, "Дозвон"), h("b", {}, pct(s.contact_rate))),
+      h("div", { class: "fact" }, h("small", {}, "HOT / WARM"), h("b", {}, `${s.hot || 0} / ${s.warm || 0}`)),
+      h("div", { class: "fact" }, h("small", {}, "Цена HOT-лида"), h("b", {}, usd(s.cost_per_hot_usd)))),
+    progressBar(p), h("small", {}, `Обработано ${p.completed || 0} из ${p.total || 0}`),
+    h("div", { class: "section" }, h("h2", {}, "Расписание"), edit),
+    h("div", { class: "section" }, h("h2", {}, "Очередь"),
+      h("div", { class: "tabs" }, tabs.map(([k, label, n]) => h("button", { class: "tab" + (k === statusFilter ? " active" : ""), onclick: () => openCampaign(id, k) }, label, h("span", {}, n || 0)))),
+      h("div", { class: "table-wrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", {}, "Клиент"), h("th", {}, "Статус"), h("th", {}, "Попыток"), h("th", {}, "Результат"), h("th", {}, "След. попытка"))),
+        h("tbody", {}, q.items.length ? q.items.map((i) => h("tr", { class: i.last_call_session_id ? "" : "static", onclick: () => i.last_call_session_id && openCall(i.last_call_session_id) },
+          h("td", {}, h("b", {}, i.first_name || "Без имени"), h("small", {}, i.phone_number)),
+          h("td", {}, statusPill(QUEUE_STATUS, i.status)),
+          h("td", {}, i.attempts),
+          h("td", {}, LEAD_LABEL[i.last_outcome] ? leadBadge(i.last_outcome) : (STATUS_LABEL[i.last_outcome] || i.last_outcome || "—")),
+          h("td", { class: "when" }, i.status === "QUEUED" ? dt(i.next_attempt_at) : "—"))) :
+          h("tr", { class: "static" }, h("td", { colspan: 5, class: "empty" }, "Здесь пока пусто"))))))));
+}
+
+// ---------------------------------------------------------------- contacts
+const ROLE_LABEL = { phone: "Телефон", first_name: "Имя", last_name: "Фамилия", full_name: "ФИО (имя и фамилия)", crm_external_id: "ID в CRM", attribute: "Доп. поле (видит AI)", ignore: "Не загружать" };
+
+function openAddContact() {
+  const form = h("form", { class: "wizard", onsubmit: async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    try {
+      await api("/contacts", { method: "POST", body: JSON.stringify({ phone_number: fd.phone, first_name: fd.name || null, attributes: fd.note ? { "Комментарий": fd.note } : null }) });
+      toast("Контакт добавлен"); closeDrawer(); route();
+    } catch (err) { toast(/E\.164|format/.test(err.message) ? "Неверный номер телефона" : "Ошибка: " + err.message); }
+  } },
+    h("h1", {}, "Новый контакт"),
+    h("label", {}, "Телефон", h("input", { name: "phone", required: true, placeholder: "90 123 45 67 или +998901234567" })),
+    h("label", {}, "Имя и фамилия", h("input", { name: "name", maxlength: 100 })),
+    h("label", {}, "Комментарий для AI", h("textarea", { name: "note", rows: 3, maxlength: 500, placeholder: "Например: интересовался 2-комнатной в Чиланзаре" })),
+    h("button", { class: "btn primary", type: "submit" }, "Сохранить"));
+  openDrawer(form);
+}
+
+async function apiUpload(path, file) {
+  const fd = new FormData(); fd.append("file", file);
+  const res = await fetch("/api/v1" + path, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Requested-With": "dashboard" } });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body && body.detail) || res.statusText);
+  return body;
+}
+
+function openImportWizard(campaignId = null) {
+  const input = h("input", { type: "file", accept: ".xlsx,.xlsm,.csv,.txt,text/csv", hidden: true });
+  const drop = h("div", { class: "dropzone", onclick: () => input.click() },
+    icon("upload", "lg"), h("b", {}, "Перетащите файл сюда или нажмите, чтобы выбрать"),
+    h("small", {}, "Excel (.xlsx) или CSV из любой CRM: AmoCRM, Bitrix24, 1С, Google Sheets. До 5 МБ, до 5000 строк."));
+  const status = h("div", { class: "muted-text" });
+  const handle = async (file) => {
+    if (!file) return;
+    status.textContent = "Читаю файл…";
+    try { showMapping(await apiUpload("/contacts/parse", file), file.name, campaignId); }
+    catch (e) { status.textContent = ""; toast(e.message); }
+  };
+  input.addEventListener("change", () => handle(input.files[0]));
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); handle(e.dataTransfer.files[0]); });
+  openDrawer(h("div", { class: "wizard" }, h("div", { class: "steps" }, h("span", { class: "on" }, "1 Файл"), h("span", {}, "2 Колонки"), h("span", {}, "3 Загрузка")),
+    h("h1", {}, "Импорт базы контактов"), drop, input, status));
+}
+
+const looksLikePhone = (v) => (v || "").replace(/\D/g, "").length >= 9;
+
+async function showMapping(parsed, filename, campaignId) {
+  const campaigns = await api("/campaigns").catch(() => []);
+  const mapping = [...parsed.mapping];
+  const summary = h("div", { class: "callout" });
+  const recount = () => {
+    const pi = mapping.indexOf("phone");
+    const ok = pi < 0 ? 0 : parsed.rows.filter((r) => looksLikePhone(r[pi])).length;
+    summary.replaceChildren(
+      h("b", {}, pi < 0 ? "Выберите колонку с телефоном" : `Готово к загрузке: ${ok} из ${parsed.total_rows}`),
+      h("small", {}, pi < 0 ? "Без телефона контакт не загрузить." : `${parsed.total_rows - ok} строк без корректного номера будут пропущены.` + (parsed.truncated ? " Файл обрезан до 5000 строк." : "")));
+    go.disabled = pi < 0;
+  };
+  const cols = parsed.columns.map((col, i) => {
+    const sel = h("select", { onchange: (e) => {
+      const role = e.target.value;
+      if (["phone", "first_name", "last_name", "full_name", "crm_external_id"].includes(role)) mapping.forEach((r, j) => { if (r === role && j !== i) { mapping[j] = "attribute"; table.querySelectorAll("select")[j].value = "attribute"; } });
+      mapping[i] = role; recount();
+    } }, parsed.roles.map((r) => h("option", { value: r, selected: r === mapping[i] }, ROLE_LABEL[r])));
+    return { col, sel, samples: parsed.rows.slice(0, 3).map((r) => r[i]).filter(Boolean) };
+  });
+  const table = h("div", { class: "mapping" }, cols.map(({ col, sel, samples }) =>
+    h("div", { class: "map-row" }, h("div", {}, h("b", {}, col), h("small", {}, samples.join(" · ").slice(0, 80) || "пусто")), sel)));
+  const campSel = select("campaign", campaignId || "", { "": "Не добавлять в кампанию", ...Object.fromEntries(campaigns.filter((c) => c.type !== "FOLLOW_UP").map((c) => [c.id, c.title])) });
+  const go = h("button", { class: "btn primary", onclick: () => runImport(parsed, mapping, campSel.value) }, icon("upload", "sm"), "Загрузить контакты");
+  openDrawer(h("div", { class: "wizard" }, h("div", { class: "steps" }, h("span", { class: "done" }, "1 Файл"), h("span", { class: "on" }, "2 Колонки"), h("span", {}, "3 Загрузка")),
+    h("h1", {}, "Что в каких колонках?"),
+    h("small", {}, `${filename} · ${parsed.format.toUpperCase()}${parsed.encoding ? " · " + parsed.encoding : ""} · ${parsed.total_rows} строк. Мы угадали колонки — проверьте.`),
+    table, h("label", {}, "Добавить в кампанию", campSel), summary, go));
+  recount();
+}
+
+async function runImport(parsed, mapping, campaignId) {
+  const idx = (role) => mapping.indexOf(role);
+  const val = (row, role) => (idx(role) >= 0 ? (row[idx(role)] || "").trim() : "");
+  const contacts = parsed.rows.map((row) => {
+    const name = val(row, "full_name") || [val(row, "first_name"), val(row, "last_name")].filter(Boolean).join(" ");
+    const attributes = {};
+    mapping.forEach((r, i) => { if (r === "attribute" && row[i]) attributes[parsed.columns[i]] = row[i]; });
+    return { phone_number: val(row, "phone"), first_name: name.slice(0, 100) || null, crm_external_id: val(row, "crm_external_id").slice(0, 100) || null, attributes };
+  }).filter((c) => c.phone_number);
+  const bar = h("i", { class: "seg-done", style: "width:0%" });
+  const label = h("b", {}, "Загружаю…");
+  openDrawer(h("div", { class: "wizard" }, h("div", { class: "steps" }, h("span", { class: "done" }, "1 Файл"), h("span", { class: "done" }, "2 Колонки"), h("span", { class: "on" }, "3 Загрузка")),
+    h("h1", {}, "Загрузка"), h("div", { class: "progress big" }, bar), label));
+  let upserted = 0, enqueued = 0; const invalid = [];
+  for (let i = 0; i < contacts.length; i += 1000) {
+    const chunk = contacts.slice(i, i + 1000);
+    try {
+      const r = await api("/contacts/import", { method: "POST", body: JSON.stringify({ contacts: chunk, campaign_id: campaignId || null }) });
+      upserted += r.upserted; enqueued += r.enqueued; invalid.push(...r.invalid.map((x) => ({ ...x, index: x.index + i })));
+    } catch (e) { toast("Ошибка: " + e.message); break; }
+    bar.style.width = Math.round(((i + chunk.length) / contacts.length) * 100) + "%";
+  }
+  const skipped = parsed.total_rows - contacts.length;
+  label.replaceChildren();
+  openDrawer(h("div", { class: "wizard" }, h("div", { class: "steps" }, h("span", { class: "done" }, "1 Файл"), h("span", { class: "done" }, "2 Колонки"), h("span", { class: "done" }, "3 Загрузка")),
+    h("div", { class: "result-ok" }, icon("check", "lg")), h("h1", {}, "База загружена"),
+    h("div", { class: "facts" },
+      h("div", { class: "fact" }, h("small", {}, "Загружено / обновлено"), h("b", {}, upserted)),
+      h("div", { class: "fact" }, h("small", {}, "Добавлено в кампанию"), h("b", {}, enqueued)),
+      h("div", { class: "fact" }, h("small", {}, "Неверный номер"), h("b", {}, invalid.length)),
+      h("div", { class: "fact" }, h("small", {}, "Без телефона"), h("b", {}, skipped))),
+    invalid.length ? h("div", { class: "section" }, h("h2", {}, "Строки с ошибкой"), h("div", { class: "chips" }, invalid.slice(0, 20).map((x) => h("span", { class: "chip" }, `${x.phone_number || "—"}`)))) : null,
+    h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => { closeDrawer(); location.hash = "#contacts"; route(); } }, "К контактам"),
+      campaignId ? h("button", { class: "btn", onclick: () => openCampaign(campaignId) }, "К кампании") : null)));
+}
 
 // ---------------------------------------------------------------- browser call (Vapi Web SDK)
 const VAPI_SDK = "https://cdn.jsdelivr.net/npm/@vapi-ai/web@2.7.1/+esm";

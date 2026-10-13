@@ -93,6 +93,7 @@ class TriggerCallUseCase:
                 variable_values={
                     "agency_name": tenant.name,
                     "customer_name": cmd.first_name or "",
+                    "customer_notes": await self._crm_notes(contact_id),
                 },
             )
         except VoiceProviderError as exc:
@@ -113,6 +114,13 @@ class TriggerCallUseCase:
         return TriggerCallResult(
             call.id, contact_id, provider_call_id, CallStatus(call.call_status)
         )
+
+    async def _crm_notes(self, contact_id: UUID) -> str:
+        """Extra CRM fields as one line for the agent ("Интересовался: 2-комн; Район: Чиланзар")."""
+        attrs = await self._session.scalar(
+            select(ContactModel.attributes).where(ContactModel.id == contact_id)
+        )
+        return "; ".join(f"{k}: {v}" for k, v in (attrs or {}).items())[:800]
 
     async def _upsert_contact(self, tenant_id: UUID, phone: str, first_name: str | None) -> UUID:
         stmt = insert(ContactModel).values(

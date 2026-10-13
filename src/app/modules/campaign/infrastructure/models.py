@@ -14,7 +14,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -53,6 +53,8 @@ class ContactModel(Base):
     first_name: Mapped[str | None] = mapped_column(String(100))
     crm_external_id: Mapped[str | None] = mapped_column(String(100))
     do_not_call: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Extra CRM columns kept as-is ("Интересовался", "Комментарий", ...); fed to the agent.
+    attributes: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

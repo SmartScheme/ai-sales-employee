@@ -35,6 +35,7 @@ class ContactInput:
     phone_number: str
     first_name: str | None = None
     crm_external_id: str | None = None
+    attributes: dict[str, str] | None = None
 
 
 @dataclass
@@ -68,6 +69,15 @@ def validate_campaign_settings(
         raise InvalidCampaignError("max_attempts must be between 1 and 5")
     if retry_delay_minutes < 5:
         raise InvalidCampaignError("retry_delay_minutes must be at least 5")
+
+
+def _clean_attributes(attrs: dict[str, str] | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, value in (attrs or {}).items():
+        k, v = str(key).strip()[:60], str(value).strip()[:500]
+        if k and v and len(out) < 30:
+            out[k] = v
+    return out
 
 
 async def import_contacts(
@@ -107,6 +117,7 @@ async def import_contacts(
                     "phone_number": phone,
                     "first_name": (r.first_name or None) and r.first_name[:100],
                     "crm_external_id": (r.crm_external_id or None) and r.crm_external_id[:100],
+                    "attributes": _clean_attributes(r.attributes),
                 }
                 for phone, r in valid.items()
             ]
@@ -118,6 +129,8 @@ async def import_contacts(
                 "crm_external_id": func.coalesce(
                     stmt.excluded.crm_external_id, ContactModel.crm_external_id
                 ),
+                # newer CRM export wins key-by-key, older keys are kept
+                "attributes": ContactModel.attributes.op("||")(stmt.excluded.attributes),
             },
         ).returning(ContactModel.id)
         contact_ids = list((await session.scalars(stmt)).all())
