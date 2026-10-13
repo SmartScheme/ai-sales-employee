@@ -31,6 +31,8 @@ def ngrok_url() -> str | None:
 
 
 def write_env(url: str) -> None:
+    if not ENV_FILE.exists():  # inside containers config comes from the environment
+        return
     text = ENV_FILE.read_text()
     line = f"PUBLIC_BASE_URL={url}"
     text = (
