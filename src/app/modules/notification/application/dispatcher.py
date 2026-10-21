@@ -120,11 +120,33 @@ class OutboxDispatcher:
                 audio = await self._recordings.fetch(event.payload["provider_call_id"])
                 if audio is None:  # upload can lag the end-of-call report: retry with backoff
                     raise RuntimeError("Recording not ready yet")
+                phone = event.payload.get("phone_number", "client")
+                contact = event.payload.get("contact_name") or phone
+                duration = event.payload.get("duration_seconds")
+                tenant_name = event.payload.get("tenant_name", "AI Assistant")
+                category = event.payload.get("category", "")
+                summary = event.payload.get("summary", "")
+                caption_lines = [
+                    f"🎧 <b>Запись звонка (MP3)</b> · {tenant_name}",
+                    f"👤 <b>Клиент:</b> {contact}",
+                    f"📞 <b>Телефон:</b> <code>{phone}</code>",
+                ]
+                if duration:
+                    caption_lines.append(f"⏱ <b>Длительность:</b> {duration} сек")
+                if category:
+                    caption_lines.append(f"🎯 <b>Статус:</b> {category}")
+                if summary:
+                    caption_lines.append(f"📝 <b>Резюме:</b> {summary[:300]}")
+                caption = "\n".join(caption_lines)
+
                 await self._telegram.send_audio(
                     event.payload["chat_id"],
                     audio,
-                    filename=f"call-{event.payload.get('phone_number', 'client')}.wav",
-                    caption=f"🎧 Запись звонка · {event.payload.get('contact_name') or ''}",
+                    filename=f"call-{phone}.mp3",
+                    caption=caption,
+                    title=f"Запись звонка · {contact}",
+                    performer=f"Алина · {tenant_name}",
+                    duration=duration,
                 )
             case OutboxEventType.CRM_SYNC:
                 # Read URL/secret at delivery time so config fixes apply to queued events.

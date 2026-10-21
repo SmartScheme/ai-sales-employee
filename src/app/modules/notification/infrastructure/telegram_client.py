@@ -20,11 +20,31 @@ class TelegramClient:
         )
         self._check(resp)
 
-    async def send_audio(self, chat_id: str, audio: bytes, filename: str, caption: str) -> None:
+    async def send_audio(
+        self,
+        chat_id: str,
+        audio: bytes,
+        filename: str,
+        caption: str,
+        title: str | None = None,
+        performer: str | None = None,
+        duration: int | None = None,
+    ) -> None:
+        data: dict[str, str | int] = {
+            "chat_id": chat_id,
+            "caption": caption[:1024],
+            "parse_mode": "HTML",
+        }
+        if title:
+            data["title"] = title[:100]
+        if performer:
+            data["performer"] = performer[:100]
+        if duration is not None:
+            data["duration"] = int(duration)
         resp = await self._http.post(
             self._url("sendAudio"),
-            data={"chat_id": chat_id, "caption": caption[:1024], "parse_mode": "HTML"},
-            files={"audio": (filename, audio, "audio/wav")},
+            data=data,
+            files={"audio": (filename, audio, "audio/mpeg")},
             timeout=60,
         )
         self._check(resp)

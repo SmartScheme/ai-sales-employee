@@ -22,7 +22,6 @@ from app.modules.notification.application.outbox import enqueue
 from app.modules.notification.domain.events import OutboxEventType
 from app.modules.qualification.domain.entities import (
     ExtractedLeadFacts,
-    LeadCategory,
     QualificationPolicy,
     QualificationResult,
 )
@@ -284,26 +283,37 @@ class ProcessVapiWebhookUseCase:
             "duration_seconds": outcome.duration_seconds,
             "follow_up_reason": result.follow_up_reason,
         }
-        if result.category == LeadCategory.HOT and tenant.telegram_chat_id:
+        chat_ids: list[str] = []
+        if tenant.telegram_chat_id:
+            chat_ids.append(tenant.telegram_chat_id)
+        admin_chat = (tenant.settings or {}).get("admin_telegram_chat_id")
+        if admin_chat and str(admin_chat) not in chat_ids:
+            chat_ids.append(str(admin_chat))
+
+        for chat_id in chat_ids:
             await enqueue(
                 self._session,
                 tenant_id=tenant.id,
                 event_type=OutboxEventType.HOT_LEAD_ALERT,
-                dedup_key=f"hot_alert:{row.id}",
-                payload={**payload, "chat_id": tenant.telegram_chat_id},
+                dedup_key=f"lead_alert:{row.id}:{chat_id}",
+                payload={**payload, "chat_id": chat_id},
             )
-            if row.vapi_call_id:
+            if row.vapi_call_id and (outcome.duration_seconds or 0) > 0:
                 await enqueue(
                     self._session,
                     tenant_id=tenant.id,
                     event_type=OutboxEventType.HOT_LEAD_RECORDING,
-                    dedup_key=f"hot_recording:{row.id}",
+                    dedup_key=f"call_recording:{row.id}:{chat_id}",
                     payload={
                         "call_session_id": str(row.id),  # lets erasure find this payload
-                        "chat_id": tenant.telegram_chat_id,
+                        "chat_id": chat_id,
                         "provider_call_id": row.vapi_call_id,
                         "phone_number": row.phone_number,
                         "contact_name": payload["contact_name"],
+                        "tenant_name": tenant.name,
+                        "duration_seconds": outcome.duration_seconds,
+                        "category": result.category,
+                        "summary": outcome.summary,
                     },
                 )
 

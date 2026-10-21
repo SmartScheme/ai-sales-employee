@@ -12,9 +12,17 @@ def hot_lead_card(p: dict) -> str:
     def v(key: str) -> str:
         return _v(p, key)
 
+    cat = str(p.get("category", "HOT")).upper()
+    if cat == "HOT":
+        badge = "🔥 <b>HOT LEAD</b>"
+    elif cat == "WARM":
+        badge = "🟡 <b>WARM LEAD</b>"
+    else:
+        badge = "📞 <b>ЗВОНОК AI-МЕНЕДЖЕРА</b>"
+
+    direction = " · 📲 входящий" if p.get("direction") == "INBOUND" else " · 📤 исходящий"
     lines = [
-        f"🔥 <b>HOT LEAD</b> · {v('tenant_name')}"
-        + (" · 📲 входящий" if p.get("direction") == "INBOUND" else ""),
+        f"{badge} · {v('tenant_name')}{direction}",
         "",
         f"👤 <b>Клиент:</b> {v('contact_name')}",
         f"📞 <b>Телефон:</b> <code>{v('phone_number')}</code>",
@@ -25,7 +33,9 @@ def hot_lead_card(p: dict) -> str:
         "",
         f"📝 <b>Резюме:</b> {v('summary')}",
     ]
-    lines += ["", "🎧 Запись звонка — следующим сообщением", "⚡️ Перезвонить в течение 10–15 минут"]
+    lines += ["", "🎧 MP3-запись звонка отправляется следующим сообщением..."]
+    if cat == "HOT":
+        lines.append("⚡️ <b>Связаться в течение 10–15 минут!</b>")
     return "\n".join(lines)
 
 

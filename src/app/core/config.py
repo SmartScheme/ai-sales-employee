@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
 
     telegram_bot_token: SecretStr | None = None
+    admin_telegram_chat_id: str | None = None
     elevenlabs_api_key: SecretStr | None = None
     zadarma_sip_user: str | None = None
     zadarma_sip_password: SecretStr | None = None

@@ -154,16 +154,16 @@ TRANSCRIBER = {
 SONIOX = {"provider": "soniox", "model": "stt-rt-v5", "language": "ru", "languages": ["ru"]}
 OUTBOUND_TRANSCRIBER: dict | None = None  # A/B slot: set to SONIOX to compare
 
-# Default TTS: ElevenLabs Flash v2.5 with Jessica (charming young sales rep).
-# Ultra-low latency (~75ms TTFB, native Russian, emotional nuances, natural breathing).
+# Default TTS: ElevenLabs Turbo v2.5 with Jessica (charming, ultra-natural young sales rep).
+# High emotional prosody, natural breathing, near-zero robotic cadence.
 # Fallback / selectable in tenants.settings: "voice_provider": "azure" | "11labs"
 DEFAULT_ELEVENLABS_VOICE = {
     "provider": "11labs",
     "voiceId": "cgSgspJ2msm6clMCkdW9",  # Jessica: Playful, Bright, Warm, cute, young, female
-    "model": "eleven_flash_v2_5",  # Fastest multilingual low-latency model
-    "stability": 0.38,  # Human-like expressive variability, warmth and natural breathing
+    "model": "eleven_turbo_v2_5",  # Premium Turbo v2.5: rich emotional inflection & human breathing
+    "stability": 0.35,  # Human-like expressive variability, warmth and natural breathing
     "similarityBoost": 0.85,
-    "style": 0.20,
+    "style": 0.25,
     "useSpeakerBoost": True,
     "speed": 1.01,
     "optimizeStreamingLatency": 4,  # Max streaming optimization for real-time speech
@@ -190,10 +190,10 @@ def voice_for(cfg: dict) -> dict:
         return {
             "provider": "11labs",
             "voiceId": cfg.get("voice_id") or "cgSgspJ2msm6clMCkdW9",
-            "model": cfg.get("voice_model") or "eleven_flash_v2_5",
-            "stability": float(cfg.get("voice_stability", 0.38)),
+            "model": cfg.get("voice_model") or "eleven_turbo_v2_5",
+            "stability": float(cfg.get("voice_stability", 0.35)),
             "similarityBoost": float(cfg.get("voice_similarity", 0.85)),
-            "style": float(cfg.get("voice_style", 0.20)),
+            "style": float(cfg.get("voice_style", 0.25)),
             "useSpeakerBoost": True,
             "speed": float(cfg.get("voice_speed", 1.01)),
             "optimizeStreamingLatency": 4,
