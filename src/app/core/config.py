@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
 
     telegram_bot_token: SecretStr | None = None
+    elevenlabs_api_key: SecretStr | None = None
+    zadarma_sip_user: str | None = None
+    zadarma_sip_password: SecretStr | None = None
+    zadarma_sip_gateway: str = "pbx.zadarma.com"
 
     http_timeout_seconds: float = 10.0
     outbox_poll_interval_seconds: float = 2.0
