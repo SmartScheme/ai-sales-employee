@@ -41,7 +41,16 @@ class FakeTelegram:
         self.audio: list[tuple[str, bytes, str]] = []
         self.fail_times = 0
 
-    async def send_audio(self, chat_id: str, audio: bytes, filename: str, caption: str) -> None:
+    async def send_audio(
+        self,
+        chat_id: str,
+        audio: bytes,
+        filename: str,
+        caption: str,
+        title: str | None = None,
+        performer: str | None = None,
+        duration: int | None = None,
+    ) -> None:
         self.audio.append((chat_id, audio, filename))
 
     async def send_html(self, chat_id: str, html: str) -> None:

@@ -103,7 +103,7 @@ async def test_full_hot_lead_flow(client):
             assert statuses == {"PROCESSED"}
     assert len(tg.sent) == 1 and len(tg.audio) == 1
     chat_id, html = tg.sent[0]
-    assert chat_id == "-100123" and "Юнусабад" in html and "Запись звонка" in html
+    assert chat_id == "-100123" and "Юнусабад" in html and "запись звонка" in html
     assert tg.audio[0][1] == b"RIFF-fake-wav"
 
 
@@ -280,7 +280,10 @@ async def test_inbound_falls_back_to_assistant_and_handles_anonymous_caller(clie
         assert call.tenant_id == tenant_id and call.phone_number == "anonymous"
         q = await s.scalar(select(QualificationModel))
         assert q.lead_status == "NOT_INTERESTED"
-        assert await s.scalar(select(OutboxEventModel)) is None
+        # Every answered call is reported to the managers' chat, not only HOT ones.
+        events = (await s.scalars(select(OutboxEventModel))).all()
+        assert sorted(e.event_type for e in events) == ["HOT_LEAD_ALERT", "HOT_LEAD_RECORDING"]
+        assert all(e.payload["category"] == "NOT_INTERESTED" for e in events)
 
 
 async def test_unroutable_inbound_call_is_ignored(client):

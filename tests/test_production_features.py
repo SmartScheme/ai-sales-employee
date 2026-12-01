@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
@@ -127,8 +128,11 @@ async def test_erasure_is_owner_only_and_removes_all_personal_data(client):
 async def test_daily_report_once_per_local_day_after_hour(client):
     tenant_id, key = await make_tenant(settings={"market": "UZ"})
     await _hot_call(client, key)
-    early = datetime(2026, 10, 13, 10, 0, tzinfo=UTC)  # 15:00 Tashkent
-    late = datetime(2026, 10, 13, 16, 0, tzinfo=UTC)  # 21:00 Tashkent
+    # Anchor to the day the call was just made, so the test does not depend on the calendar.
+    tz = ZoneInfo("Asia/Tashkent")
+    today = datetime.now(tz).date()
+    early = datetime.combine(today, time(15, 0), tz).astimezone(UTC)
+    late = datetime.combine(today, time(23, 59), tz).astimezone(UTC)
     assert await enqueue_due_daily_reports(SessionFactory, early) == 0
     assert await enqueue_due_daily_reports(SessionFactory, late) == 1
     assert await enqueue_due_daily_reports(SessionFactory, late) == 0  # deduplicated
@@ -136,7 +140,7 @@ async def test_daily_report_once_per_local_day_after_hour(client):
         ev = await s.scalar(
             select(OutboxEventModel).where(OutboxEventModel.event_type == "DAILY_REPORT")
         )
-    assert ev.payload["date"] == "13.10.2026"
+    assert ev.payload["date"] == today.strftime("%d.%m.%Y")
     card = daily_report_card(ev.payload)
     assert "Итоги дня" in card and "HOT" in card
 
